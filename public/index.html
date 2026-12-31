@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>القتال الأخير</title>
+<style>
+body{margin:0;overflow:hidden;font-family:Tahoma,sans-serif;color:#f1ead8;background:#222}
+.h{position:fixed;text-shadow:0 1px 3px #000;font-size:20px;pointer-events:none}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:#27311fee;text-align:center}
+h1{font-size:64px;margin:0;color:#e8a33d}input,button{font:inherit;font-size:18px;padding:10px 24px;border:0}button{background:#e8a33d;cursor:pointer}
+#x{left:50%;top:50%;transform:translate(-50%,-50%);color:#7f7;font-size:28px}
+#scope{position:fixed;inset:0;display:none;pointer-events:none;background:radial-gradient(circle,transparent 34vh,#000 35vh)}
+</style></head><body>
+<div id="scope"></div><div class="h" id="x">+</div>
+<div class="h" id="hud" style="bottom:16px;right:20px"></div><div class="h" id="top" style="top:10px;left:50%;transform:translateX(-50%)"></div><div class="h" id="feed" style="top:10px;right:16px"></div>
+<div id="menu"><h1>القتال الأخير</h1><input id="name" placeholder="اسمك" maxlength="14">
+<button id="online">العب أونلاين</button><button id="train">تدريب ضد البوتات</button>
+<p>WASD حركة، مسافة قفز، Shift مشي هادئ<br>الزر الأيسر إطلاق، الأيمن منظار القناصة، R تلقيم<br>1 مسدس، 2 رشاش، 3 قناصة، Esc القائمة</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),T=THREE;
+const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const scene=new T.Scene();scene.background=new T.Color('#a9c4d6');scene.fog=new T.Fog('#a9c4d6',40,130);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,300);cam.rotation.order='YXZ';scene.add(cam);
+scene.add(new T.HemisphereLight('#fff','#665533',.9));const sun=new T.DirectionalLight('#fff2cc',.6);sun.position.set(20,40,10);scene.add(sun);
+const mat=c=>new T.MeshLambertMaterial({color:c});
+function box(w,h,d,c,x,y,z,par=scene){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);par.add(m);return m}
+box(80,1,80,'#c2a476',0,-.5,0);
+const walls=[],solid=(w,h,d,c,x,z)=>{walls.push(box(w,h,d,c,x,h/2,z));walls.at(-1).userData={x,z,w,d,h}};
+[[-40,0,1,80],[40,0,1,80],[0,-40,80,1],[0,40,80,1]].forEach(a=>solid(a[2],7,a[3],'#8f7553',a[0],a[1]));
+[[0,0,10,4,3],[-20,0,2,5,18],[20,0,2,5,18],[-10,18,12,3,2],[10,-18,12,3,2],[-28,-18,8,4,2],[28,18,8,4,2]].forEach(a=>solid(a[2],a[3],a[4],'#a98d64',a[0],a[1]));
+[[8,9],[-8,-9],[30,-8],[-30,8],[14,26],[-14,-26],[0,14],[0,-14]].forEach(a=>solid(2,1.3,2,'#7a5126',a[0],a[1]));
+const G=[{n:'مسدس',mag:12,gap:180,rel:1200,dmg:34,auto:0,len:.3,spread:.008,kick:.02},{n:'رشاش',mag:30,gap:90,rel:2200,dmg:26,auto:1,len:.7,spread:.02,kick:.012},{n:'قناصة',mag:5,gap:1100,rel:2800,dmg:95,auto:0,len:1,spread:0,kick:.07}];
+// الترتيب هنا: مسدس، رشاش، قناصة
+G[0].dmg=26;G[1].dmg=34;
+const guns=G.map((g,i)=>{const o=new T.Group();box(.07,.09,g.len,'#25272a',0,0,-g.len/2,o);box(.035,.035,.25,'#111',0,.02,-g.len-.1,o);box(.06,.18,.09,'#4a3320',0,-.12,-.05,o);if(i)box(.05,.2,.08,'#1b1b1b',0,-.14,-g.len*.55,o),box(.07,.12,.25,'#4a3320',0,-.03,.12,o);if(i==2)box(.06,.06,.35,'#000',0,.11,-.35,o);o.position.set(.22,-.2,-.35);cam.add(o);g.ammo=g.mag;return o});
+const flash=new T.PointLight('#ffb030',0,8);flash.position.set(.2,-.1,-1.4);cam.add(flash);
+function soldier(team){const g=new T.Group(),c=team?'#8c2f25':'#2b4a7a';
+ box(.7,.8,.4,c,0,1.05,0,g);box(.25,.65,.3,'#333',-.18,.33,0,g);box(.25,.65,.3,'#333',.18,.33,0,g);
+ box(.4,.4,.4,'#d9a87c',0,1.67,0,g).userData.head=1;box(.46,.14,.46,c,0,1.92,0,g).userData.head=1;box(.1,.12,.8,'#111',.3,1.15,-.45,g);scene.add(g);return g}
+let ws,mode,me={x:0,y:0,z:-34,vy:0,hp:100,team:0,id:0,k:0},w=1,yaw=Math.PI,pitch=0,keys={},fire=0,next=0,reloading=0,scoped=0,others=new Map(),score=[0,0],ac;
+function sound(v,dur){if(!ac)return;const b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);const s=ac.createBufferSource(),n=ac.createGain();n.gain.value=v;s.buffer=b;s.connect(n).connect(ac.destination);s.start()}
+function feed(t){const d=document.createElement('div');d.textContent=t;$('feed').append(d);setTimeout(()=>d.remove(),4000)}
+function start(m){mode=m;ac=ac||new AudioContext();$('menu').style.display='none';R.domElement.requestPointerLock()}
+function reset(){others.forEach(o=>scene.remove(o.m));others.clear();score=[0,0];if(ws){ws.onclose=null;ws.close();ws=null}me.hp=100}
+$('train').onclick=()=>{reset();me.team=0;me.x=0;me.z=-34;yaw=Math.PI;for(let i=1;i<=5;i++)others.set(i,{id:i,name:'بوت '+i,team:1,hp:100,x:i*8-24,z:30,y:0,cool:0,m:soldier(1)});start('bots')};
+$('online').onclick=()=>{if(location.protocol==='file:')return alert('للعب أونلاين شغّل الخادم أولاً ثم افتح http://localhost:3000');reset();
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>ws.send(JSON.stringify({t:'join',name:$('name').value}));
+ ws.onclose=()=>{mode=null;$('menu').style.display='flex';feed('انقطع الاتصال')};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='spawn'){Object.assign(me,{x:m.x,z:m.z,y:0,hp:100,id:m.id,team:m.team});yaw=m.team?0:Math.PI;G.forEach(g=>g.ammo=g.mag)}
+  if(m.t==='kill')feed(m.a+' قتل '+m.b);
+  if(m.t==='s'){score=m.score;const seen=new Set();for(const p of m.p){if(p.id===me.id){me.hp=p.hp;me.k=p.k;continue}seen.add(p.id);let o=others.get(p.id);if(!o){o={m:soldier(p.team)};others.set(p.id,o)}Object.assign(o,p)}
+   others.forEach((o,id)=>{if(!seen.has(id)){scene.remove(o.m);others.delete(id)}})}};
+ start('online')};
+onkeydown=e=>{keys[e.code]=1;const n=['Digit1','Digit2','Digit3'].indexOf(e.code);if(n>=0){w=n;reloading=0;scoped=0}if(e.code==='KeyR')reload()};
+onkeyup=e=>keys[e.code]=0;
+onmousedown=e=>{if(!mode||e.target!==R.domElement)return;if(!document.pointerLockElement)return R.domElement.requestPointerLock();if(e.button===0)fire=1;if(e.button===2&&w===2)scoped^=1};
+onmouseup=e=>{if(e.button===0)fire=0};oncontextmenu=e=>e.preventDefault();
+onmousemove=e=>{if(!document.pointerLockElement)return;const s=scoped?.0006:.0022;yaw-=e.movementX*s;pitch=Math.max(-1.5,Math.min(1.5,pitch-e.movementY*s))};
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){$('menu').style.display='flex';fire=0;keys={}}else $('menu').style.display='none'});
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+function reload(){const g=G[w];if(!reloading&&g.ammo<g.mag){reloading=performance.now()+g.rel;scoped=0;sound(.1,.15)}}
+const ray=new T.Raycaster();
+function shoot(now){const g=G[w];if(now<next||reloading)return;if(!g.ammo)return reload();g.ammo--;next=now+g.gap;if(!g.auto)fire=0;sound(.5,w==2?.5:.2);flash.intensity=3;
+ const s=scoped?0:(w==2?.08:g.spread);
+ ray.setFromCamera({x:(Math.random()-.5)*s*2,y:(Math.random()-.5)*s*2},cam);
+ const hit=ray.intersectObjects([...walls,...[...others.values()].filter(o=>o.hp>0).map(o=>o.m)],true)[0];
+ pitch+=g.kick;guns[w].position.z=-.27;
+ if(!hit)return;let o=[...others.values()].find(o=>o.m===hit.object.parent);
+ if(!o||o.team===me.team){const p=box(.08,.08,.08,'#222',...hit.point.toArray());setTimeout(()=>scene.remove(p),3000);return}
+ const head=!!hit.object.userData.head;$('x').textContent='✕';setTimeout(()=>$('x').textContent='+',120);
+ if(mode==='online')ws.send(JSON.stringify({t:'hit',id:o.id,w,head}));
+ else{o.hp-=g.dmg*(head?2.5:1);if(o.hp<=0){score[0]++;me.k++;feed('قتلت '+o.name);setTimeout(()=>{o.hp=100;o.x=Math.random()*50-25;o.z=34},3000)}}}
+const free=(x,z,y)=>!walls.some(m=>{const a=m.userData;return y<a.h-.05&&Math.abs(x-a.x)<a.w/2+.4&&Math.abs(z-a.z)<a.d/2+.4});
+const floor=(x,z,y)=>Math.max(0,...walls.map(m=>m.userData).filter(a=>y>=a.h-.3&&Math.abs(x-a.x)<a.w/2+.4&&Math.abs(z-a.z)<a.d/2+.4).map(a=>a.h));
+function bots(dt,now){others.forEach(o=>{if(o.hp<=0)return;const dx=me.x-o.x,dz=me.z-o.z,d=Math.hypot(dx,dz)||1;o.ry=Math.atan2(-dx,-dz);
+ const from=new T.Vector3(o.x,1.5,o.z),to=new T.Vector3(me.x,me.y+1.4,me.z),len=from.distanceTo(to);ray.set(from,to.sub(from).normalize());const hit=ray.intersectObjects(walls)[0],see=!hit||hit.distance>len;
+ if(!see||d>18){const side=see?0:(o.id%2?1:-1),nx=o.x+(dx-dz*side)/d*3*dt,nz=o.z+(dz+dx*side)/d*3*dt;if(free(nx,o.z,0))o.x=nx;if(free(o.x,nz,0))o.z=nz}
+ if(see&&d<45&&now>o.cool&&me.hp>0){o.cool=now+700+Math.random()*700;sound(.15,.15);if(Math.random()<.45){me.hp-=10;if(me.hp<=0){me.hp=0;score[1]++;feed(o.name+' قتلك');setTimeout(()=>{me.hp=100;me.x=0;me.z=-34;me.y=0;G.forEach(g=>g.ammo=g.mag)},3000)}}}})}
+let last=performance.now(),sent=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;const g=G[w];
+ if(mode&&(mode==='online'||document.pointerLockElement)){
+  if(reloading&&now>reloading){g.ammo=g.mag;reloading=0}
+  if(me.hp>0){let f=(keys.KeyW|0)-(keys.KeyS|0),r=(keys.KeyD|0)-(keys.KeyA|0),sp=(keys.ShiftLeft?3:6.5)*dt/(Math.hypot(f,r)||1);
+   const nx=me.x+(-Math.sin(yaw)*f+Math.cos(yaw)*r)*sp,nz=me.z+(-Math.cos(yaw)*f-Math.sin(yaw)*r)*sp;if(free(nx,me.z,me.y))me.x=nx;if(free(me.x,nz,me.y))me.z=nz;
+   const fl=floor(me.x,me.z,me.y);if(keys.Space&&me.y<=fl+.01)me.vy=6.5;me.vy-=18*dt;me.y+=me.vy*dt;if(me.y<fl){me.y=fl;me.vy=0}
+   if(fire)shoot(now)}
+  if(mode==='bots')bots(dt,now);else if(now-sent>50&&ws.readyState===1){sent=now;ws.send(JSON.stringify({t:'move',x:me.x,y:me.y,z:me.z,ry:yaw}))}}
+ cam.position.set(me.x,me.y+(me.hp>0?1.65:.4),me.z);cam.rotation.set(pitch,yaw,0);
+ cam.fov=scoped&&w==2?22:75;cam.updateProjectionMatrix();$('scope').style.display=scoped&&w==2?'block':'none';
+ guns.forEach((o,i)=>{o.visible=i===w&&!scoped;o.position.z+=(-.35-o.position.z)*.2;o.rotation.x=reloading?-.8:0});flash.intensity*=.6;
+ others.forEach(o=>{o.m.visible=o.hp>0;o.m.position.set(o.x,o.y||0,o.z);o.m.rotation.y=o.ry||0});
+ $('hud').textContent=`الصحة ${Math.ceil(me.hp)}  |  ${g.n}  ${reloading?'تلقيم…':g.ammo+'/'+g.mag}`;
+ $('top').textContent=`الأزرق ${score[0]} : ${score[1]} الأحمر   (قتلاك ${me.k})`;
+ R.render(scene,cam)}
+requestAnimationFrame(loop);
+</script></body></html>
